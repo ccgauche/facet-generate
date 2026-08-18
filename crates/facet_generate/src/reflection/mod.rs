@@ -158,13 +158,27 @@ const OPAQUE_NEWTYPE_FIELD: &str = "the one field of the newtype struct is `#[fa
     the generated type can't leave it out. Change the field to a type that can be generated. Or, \
     to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`";
 
+fn field_shape(field: &Field) -> &'static Shape {
+    field.proxy_shape().unwrap_or_else(|| field.shape())
+}
+
+fn transparent_inner(shape: &Shape) -> Option<&Shape> {
+    if let Type::User(UserType::Struct(struct_type)) = shape.ty
+        && let [field] = struct_type.fields
+        && let Some(proxy) = field.proxy_shape()
+    {
+        return Some(proxy);
+    }
+    shape.inner
+}
+
 /// The type a shape is generated as.
 ///
 /// A transparent wrapper is generated as the type it wraps, under that type's name, so the two
 /// share an identity here — however long the chain of wrappers. Any other shape is its own.
 fn generated_shape(mut shape: &Shape) -> &Shape {
     while is_transparent_shape(shape)
-        && let Some(inner) = shape.inner
+        && let Some(inner) = transparent_inner(shape)
     {
         shape = inner;
     }
@@ -182,7 +196,7 @@ fn generated_shape(mut shape: &Shape) -> &Shape {
 fn strip_transparent(mut shape: &Shape) -> Result<(&Shape, Option<Namespace>), Error> {
     let mut namespace = None;
     while is_transparent_shape(shape)
-        && let Some(inner) = shape.inner
+        && let Some(inner) = transparent_inner(shape)
     {
         if let Type::User(UserType::Struct(struct_type)) = &shape.ty
             && struct_type
@@ -677,7 +691,7 @@ impl RegistryBuilder {
     /// The format of `field`, a field of `owner` at `position`, once the containers it reaches
     /// are registered.
     ///
-    /// The field is not skipped, so an opaque field (one that has `#[facet(opaque)]`, or whose
+    /// The field is not skipped, so an opaque field without a proxy (one that has `#[facet(opaque)]`, or whose
     /// type holds a type that has it) is an error: serde writes the field, but reflection can't
     /// see its type. At [`FieldPosition::NewTypeStruct`], where `skip` has no effect, the result
     /// is `None`, and the caller reports the error of a newtype struct.
@@ -699,7 +713,7 @@ impl RegistryBuilder {
         field: &Field,
         position: FieldPosition,
     ) -> Result<Option<Format>, Error> {
-        let field_shape = field.shape();
+        let field_shape = field_shape(field);
         let format = match self.reference_to(field_shape) {
             Ok(format) => format,
             Err(ReferenceError::Opaque { .. }) if position == FieldPosition::NewTypeStruct => {
@@ -936,7 +950,7 @@ impl RegistryBuilder {
             // reference to it is a `Format::Tuple` — so only its elements are registered.
             Type::User(UserType::Struct(struct_type)) if struct_type.kind == StructKind::Tuple => {
                 for field in struct_type.fields {
-                    self.register_reachable(field.shape())?;
+                    self.register_reachable(field_shape(field))?;
                 }
                 return Ok(());
             }
@@ -1046,7 +1060,7 @@ fn get_name(shape: &Shape) -> Result<QualifiedTypeName, Error> {
 
     // Check for transparent via repr
     if is_transparent_shape(shape)
-        && let Some(inner) = shape.inner
+        && let Some(inner) = transparent_inner(shape)
     {
         return get_name(inner);
     }
@@ -1312,7 +1326,7 @@ fn bytes_attribute_format(owner: FieldOwner, field: &Field) -> Result<Option<For
 /// [`Error::InvalidBytesField`] if the type of the field can't be bytes. The error names
 /// `container`, the field and its type.
 fn bytes_format(container: String, field: &Field) -> Result<Format, Error> {
-    let declared = field.shape();
+    let declared = field_shape(field);
     let (is_option, shape) = match declared.def {
         Def::Option(option_def) => (true, option_def.t),
         _ => (false, declared),
@@ -1342,7 +1356,7 @@ fn bytes_format(container: String, field: &Field) -> Result<Format, Error> {
 /// wrapper and its field.
 fn transparent_bytes(mut shape: &Shape) -> Result<Option<Format>, Error> {
     while is_transparent_shape(shape)
-        && let Some(inner) = shape.inner
+        && let Some(inner) = transparent_inner(shape)
     {
         if let Type::User(UserType::Struct(struct_type)) = shape.ty
             && struct_type.kind == StructKind::TupleStruct
@@ -1504,7 +1518,7 @@ fn reference_format(
             {
                 let mut tuple_formats = vec![];
                 for field in struct_type.fields {
-                    tuple_formats.push(reference_format(field.shape(), wrapper, name_of)?);
+                    tuple_formats.push(reference_format(field_shape(field), wrapper, name_of)?);
                 }
                 return Ok(Format::Tuple(tuple_formats));
             }
@@ -1569,3 +1583,13 @@ mod namespace_tests;
 #[cfg(test)]
 #[path = "reference_tests.rs"]
 mod reference_tests;
+
+
+#[cfg(test)]
+pub(crate) mod opaque_proxy_fixtures;
+
+#[cfg(test)]
+mod opaque_proxy_combinations;
+
+#[cfg(test)]
+mod proxy_tests;

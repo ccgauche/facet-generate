@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Fields marked `#[facet(opaque, proxy = T)]` generate bindings for `T`, including through transparent wrappers.
+
 ## [0.23.1] - 2026-12-14
 
 ### 🚀 Features

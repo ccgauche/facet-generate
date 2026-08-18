@@ -66,6 +66,7 @@ mod smart_pointers;
 mod test_adjacently_tagged_enum_case_name_support;
 mod test_generate_char;
 mod test_internally_tagged_enum_case_name_support;
+mod test_opaque_proxy_field;
 mod test_optional_type_alias;
 mod test_serde_iso8601;
 mod test_type_alias;
