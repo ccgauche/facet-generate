@@ -1,5 +1,4 @@
 
-/// FFI view. Field holds a lattice type. Serialized as `UserId`.
 public struct SignInView {
     public var userId: UserId
 
@@ -8,7 +7,6 @@ public struct SignInView {
     }
 }
 
-/// Domain ID with `Facet`. Wire anchor for typegen.
 public struct UserId {
     public var value: String
 
@@ -17,7 +15,6 @@ public struct UserId {
     }
 }
 
-/// Newtype wrapper around an opaque lattice field. Serialized as `UserId`.
 public struct UserIdWrapper {
     public var value: UserId
 

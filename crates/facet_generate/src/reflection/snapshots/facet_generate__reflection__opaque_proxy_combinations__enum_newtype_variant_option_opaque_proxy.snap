@@ -1,6 +1,6 @@
 ---
 source: crates/facet_generate/src/reflection/opaque_proxy_combinations.rs
-expression: "reflect!(Event, UserId, OptionalUserId).unwrap()"
+expression: reflect!(Event).unwrap()
 ---
 ? namespace: ROOT
   name: Event
@@ -21,9 +21,9 @@ expression: "reflect!(Event, UserId, OptionalUserId).unwrap()"
         TYPENAME:
           namespace: ROOT
           name: UserId
-    - - Proxy for optional opaque lattice IDs.
+    - []
 ? namespace: ROOT
   name: UserId
 : NEWTYPESTRUCT:
     - STR
-    - - "Domain ID with `Facet`. Wire anchor for typegen."
+    - []

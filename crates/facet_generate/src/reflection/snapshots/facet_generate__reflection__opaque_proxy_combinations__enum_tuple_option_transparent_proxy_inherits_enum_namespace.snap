@@ -1,0 +1,25 @@
+---
+source: crates/facet_generate/src/reflection/opaque_proxy_combinations.rs
+expression: reflect!(Event).unwrap()
+---
+? namespace:
+    NAMED: wire
+  name: Event
+: ENUM:
+    - 0:
+        SignIn:
+          - NEWTYPE:
+              OPTION:
+                TYPENAME:
+                  namespace:
+                    NAMED: wire
+                  name: UserId
+          - []
+    - EXTERNAL
+    - []
+? namespace:
+    NAMED: wire
+  name: UserId
+: NEWTYPESTRUCT:
+    - STR
+    - []

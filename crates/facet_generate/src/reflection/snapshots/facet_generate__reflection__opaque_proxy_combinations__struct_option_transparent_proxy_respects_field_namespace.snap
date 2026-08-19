@@ -1,0 +1,21 @@
+---
+source: crates/facet_generate/src/reflection/opaque_proxy_combinations.rs
+expression: reflect!(Holder).unwrap()
+---
+? namespace: ROOT
+  name: Holder
+: STRUCT:
+    - - user_id:
+          - OPTION:
+              TYPENAME:
+                namespace:
+                  NAMED: wire
+                name: UserId
+          - []
+    - []
+? namespace:
+    NAMED: wire
+  name: UserId
+: NEWTYPESTRUCT:
+    - STR
+    - []

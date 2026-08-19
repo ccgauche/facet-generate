@@ -1732,19 +1732,7 @@ fn struct_with_opaque_proxy_field() {
         user_id: WithoutFacet,
     }
 
-    let registry = reflect!(WithFacet, UserId).unwrap();
-    assert!(
-        matches!(
-            registry
-                .iter()
-                .find(|(name, _)| name.name == "WithFacet")
-                .expect("WithFacet should be in the registry")
-                .1,
-            format::ContainerFormat::Struct(_, _)
-        ),
-        "opaque proxy field should produce a struct, not a unit struct"
-    );
-    insta::assert_yaml_snapshot!(registry);
+    insta::assert_yaml_snapshot!(reflect!(WithFacet).unwrap());
 }
 
 #[test]

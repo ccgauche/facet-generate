@@ -1,12 +1,12 @@
 ---
 source: crates/facet_generate/src/reflection/opaque_proxy_combinations.rs
-expression: "reflect!(WithVec, UserId, UserIdList).unwrap()"
+expression: reflect!(WithVec).unwrap()
 ---
 ? namespace: ROOT
   name: UserId
 : NEWTYPESTRUCT:
     - STR
-    - - "Domain ID with `Facet`. Wire anchor for typegen."
+    - []
 ? namespace: ROOT
   name: UserIdList
 : NEWTYPESTRUCT:
@@ -14,7 +14,7 @@ expression: "reflect!(WithVec, UserId, UserIdList).unwrap()"
         TYPENAME:
           namespace: ROOT
           name: UserId
-    - - Proxy for list opaque lattice IDs.
+    - []
 ? namespace: ROOT
   name: WithVec
 : STRUCT:

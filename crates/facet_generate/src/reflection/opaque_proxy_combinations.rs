@@ -1,17 +1,3 @@
-//! Exhaustive opaque / proxy combinations with other `facet` attributes and container shapes.
-//!
-//! Coverage matrix:
-//! - **Containers**: struct, newtype, tuple struct (first/middle/last), enum newtype/struct/tuple variants
-//! - **Attributes**: `skip`, `rename`, `rename_all`, `fg::namespace`, `fg::namespace` (cleared), `transparent`, `fg::bytes`
-//! - **Codegen-only** (not exercised here): `fg::serialized_as`, `fg::branded`, `fg::public`, `fg::readonly`
-//! - **Enum tagging**: external, internal (`tag`), adjacent (`tag` + `content`)
-//! - **Enum shapes**: unit / newtype / struct / tuple variants; single-field struct vs newtype dispatch
-//! - **Wrapped types**: `OptionalUserId`, `UserIdList`, `UserIdBox`, transparent wrappers, nested transparent
-//! - **Mixed**: opaque without proxy alongside proxy, bytes + proxy, skip + proxy on same field
-//! - **Deep stacks**: triple transparent peel, enum-in-enum, map values, box/option chains
-//! - **Container matrix**: `Arc`, refs, arrays, sets, nested `Option`/`Box`/`Vec` through transparent peel
-//! - **Negative**: opaque-only fields collapse to unit struct / unit variant
-
 use facet::Facet;
 
 use super::opaque_proxy_fixtures::{
@@ -19,8 +5,6 @@ use super::opaque_proxy_fixtures::{
     WithoutFacetList, WithoutFacetOption,
 };
 use crate::reflect;
-
-// --- Field attributes: skip, rename, rename_all ---
 
 #[test]
 fn skip_on_opaque_proxy_field() {
@@ -32,7 +16,7 @@ fn skip_on_opaque_proxy_field() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithSkip, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithSkip).unwrap());
 }
 
 #[test]
@@ -43,7 +27,7 @@ fn rename_on_opaque_proxy_field() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithRename, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithRename).unwrap());
 }
 
 #[test]
@@ -55,10 +39,8 @@ fn rename_all_with_opaque_proxy_field() {
         owner_user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithRenameAll, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithRenameAll).unwrap());
 }
-
-// --- Namespace annotations ---
 
 #[test]
 fn namespace_on_proxy_type() {
@@ -70,7 +52,7 @@ fn namespace_on_proxy_type() {
 
     impl From<NamespacedUserId> for WithoutFacet {
         fn from(value: NamespacedUserId) -> Self {
-            WithoutFacet(value.0)
+            Self(value.0)
         }
     }
 
@@ -92,7 +74,7 @@ fn namespace_on_proxy_type() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, NamespacedUserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -106,7 +88,7 @@ fn namespace_on_opaque_proxy_field() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -128,10 +110,8 @@ fn transparent_wrapper_with_namespace_and_opaque_proxy() {
         wrapped: wrappers::TransparentWrapper,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Parent, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap());
 }
-
-// --- Wrapped opaque field types: Option, Vec, Box ---
 
 #[test]
 fn option_opaque_proxy_field() {
@@ -141,7 +121,7 @@ fn option_opaque_proxy_field() {
         user_id: WithoutFacetOption,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithOption, UserId, OptionalUserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithOption).unwrap());
 }
 
 #[test]
@@ -152,7 +132,7 @@ fn vec_opaque_proxy_field() {
         user_ids: WithoutFacetList,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithVec, UserId, UserIdList).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithVec).unwrap());
 }
 
 #[test]
@@ -163,7 +143,7 @@ fn box_opaque_proxy_field() {
         user_id: WithoutFacetBox,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithBox, UserId, UserIdBox).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithBox).unwrap());
 }
 
 #[test]
@@ -177,7 +157,7 @@ fn option_transparent_wrapper_opaque_proxy() {
         user_id: Option<TransparentWrapper>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithOption, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithOption).unwrap());
 }
 
 #[test]
@@ -191,10 +171,8 @@ fn vec_transparent_wrapper_opaque_proxy() {
         user_ids: Vec<TransparentWrapper>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithVec, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithVec).unwrap());
 }
-
-// --- Tuple struct positions and arity ---
 
 #[test]
 fn tuple_struct_option_transparent_wrapper_opaque_proxy() {
@@ -205,7 +183,7 @@ fn tuple_struct_option_transparent_wrapper_opaque_proxy() {
     #[derive(Facet)]
     struct WithOption(Option<TransparentWrapper>);
 
-    insta::assert_yaml_snapshot!(reflect!(WithOption, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithOption).unwrap());
 }
 
 #[test]
@@ -213,7 +191,7 @@ fn tuple_struct_three_fields_proxy_middle() {
     #[derive(Facet)]
     struct Triple(u8, #[facet(opaque, proxy = UserId)] WithoutFacet, u32);
 
-    insta::assert_yaml_snapshot!(reflect!(Triple, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Triple).unwrap());
 }
 
 #[test]
@@ -225,10 +203,8 @@ fn tuple_struct_skip_and_opaque_proxy() {
         #[facet(opaque, proxy = UserId)] WithoutFacet,
     );
 
-    insta::assert_yaml_snapshot!(reflect!(Triple, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Triple).unwrap());
 }
-
-// --- Multiple proxy fields ---
 
 #[test]
 fn struct_two_opaque_proxy_fields() {
@@ -240,10 +216,8 @@ fn struct_two_opaque_proxy_fields() {
         org_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(WithTwo, UserId, OrgId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(WithTwo).unwrap());
 }
-
-// --- Struct field shape: nested newtype ---
 
 #[test]
 fn struct_field_nested_newtype_opaque_proxy() {
@@ -255,10 +229,8 @@ fn struct_field_nested_newtype_opaque_proxy() {
         inner: Inner,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Outer, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Outer).unwrap());
 }
-
-// --- Enum: struct variants ---
 
 #[test]
 fn enum_struct_variant_only_opaque_proxy() {
@@ -272,7 +244,7 @@ fn enum_struct_variant_only_opaque_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -285,14 +257,14 @@ fn enum_struct_variant_mixed_opaque_proxy_and_normal() {
     enum Event {
         SignIn {
             session_id: u64,
-            #[facet(opaque)]
+            #[facet(skip, opaque)]
             hidden: OtherOpaque,
             #[facet(opaque, proxy = UserId)]
             user_id: WithoutFacet,
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -308,7 +280,7 @@ fn enum_struct_variant_skip_on_opaque_proxy_field() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -323,7 +295,7 @@ fn enum_struct_variant_rename_on_opaque_proxy_field() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -334,15 +306,13 @@ fn enum_struct_variant_only_opaque_without_proxy() {
     #[allow(dead_code)]
     enum Event {
         Hidden {
-            #[facet(opaque)]
+            #[facet(skip, opaque)]
             hidden: OtherOpaque,
         },
     }
 
     insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
-
-// --- Enum: tuple variants ---
 
 #[test]
 fn enum_tuple_variant_three_fields_proxy_middle() {
@@ -353,7 +323,7 @@ fn enum_tuple_variant_three_fields_proxy_middle() {
         Triple(u8, #[facet(opaque, proxy = UserId)] WithoutFacet, u32),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -363,7 +333,10 @@ fn enum_tuple_variant_all_opaque_without_proxy() {
     #[repr(C)]
     #[allow(dead_code)]
     enum Event {
-        Hidden(#[facet(opaque)] OtherOpaque, #[facet(opaque)] OtherOpaque),
+        Hidden(
+            #[facet(skip, opaque)] OtherOpaque,
+            #[facet(skip, opaque)] OtherOpaque,
+        ),
     }
 
     insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
@@ -376,13 +349,11 @@ fn enum_tuple_variant_two_fields_only_opaque_without_proxy() {
     #[repr(C)]
     #[allow(dead_code)]
     enum Event {
-        Hidden(String, #[facet(opaque)] OtherOpaque),
+        Hidden(String, #[facet(skip, opaque)] OtherOpaque),
     }
 
     insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
-
-// --- Enum: newtype variants ---
 
 #[test]
 fn enum_newtype_variant_option_opaque_proxy() {
@@ -393,7 +364,7 @@ fn enum_newtype_variant_option_opaque_proxy() {
         MaybeUser(#[facet(opaque, proxy = OptionalUserId)] WithoutFacetOption),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId, OptionalUserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -405,10 +376,8 @@ fn enum_newtype_variant_box_opaque_proxy() {
         User(#[facet(opaque, proxy = UserIdBox)] WithoutFacetBox),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId, UserIdBox).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
-
-// --- Enum: skip variant / rename variant ---
 
 #[test]
 fn enum_skip_variant_with_opaque_proxy_field() {
@@ -424,7 +393,7 @@ fn enum_skip_variant_with_opaque_proxy_field() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -437,10 +406,8 @@ fn enum_rename_variant_with_opaque_proxy_newtype() {
         SignIn(#[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
-
-// --- Transparent on container with opaque proxy inner ---
 
 #[test]
 fn transparent_newtype_opaque_proxy_direct() {
@@ -453,13 +420,11 @@ fn transparent_newtype_opaque_proxy_direct() {
         id: UserIdView,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Parent, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap());
 }
 
-// --- Unit struct edge: proxy-only vs opaque-only ---
-
 #[test]
-fn struct_only_opaque_without_proxy_becomes_unit() {
+fn struct_only_opaque_without_proxy_is_an_error() {
     struct OtherOpaque;
     #[derive(Facet)]
     struct OnlyOpaque {
@@ -467,15 +432,14 @@ fn struct_only_opaque_without_proxy_becomes_unit() {
         hidden: OtherOpaque,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(OnlyOpaque).unwrap(), @"
-    ? namespace: ROOT
-      name: OnlyOpaque
-    : UNITSTRUCT: []
-    ");
+    assert!(matches!(
+        reflect!(OnlyOpaque),
+        Err(crate::Error::OpaqueFieldNotSkipped { .. })
+    ));
 }
 
 #[test]
-fn struct_variant_only_opaque_without_proxy_becomes_unit() {
+fn struct_variant_only_opaque_without_proxy_is_an_error() {
     struct OtherOpaque;
     #[derive(Facet)]
     #[repr(C)]
@@ -487,20 +451,11 @@ fn struct_variant_only_opaque_without_proxy_becomes_unit() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event).unwrap(), @"
-    ? namespace: ROOT
-      name: Event
-    : ENUM:
-        - 0:
-            Hidden:
-              - UNIT
-              - []
-        - EXTERNAL
-        - []
-    ");
+    assert!(matches!(
+        reflect!(Event),
+        Err(crate::Error::OpaqueFieldNotSkipped { .. })
+    ));
 }
-
-// --- Type-level attributes on proxy types ---
 
 #[test]
 fn rename_on_proxy_type_with_opaque_field() {
@@ -510,7 +465,7 @@ fn rename_on_proxy_type_with_opaque_field() {
 
     impl From<RenamedUserId> for WithoutFacet {
         fn from(value: RenamedUserId) -> Self {
-            WithoutFacet(value.0)
+            Self(value.0)
         }
     }
 
@@ -532,7 +487,7 @@ fn rename_on_proxy_type_with_opaque_field() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, RenamedUserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -545,7 +500,7 @@ fn namespace_cleared_on_proxy_type() {
 
     impl From<RootUserId> for WithoutFacet {
         fn from(value: RootUserId) -> Self {
-            WithoutFacet(value.0)
+            Self(value.0)
         }
     }
 
@@ -567,7 +522,7 @@ fn namespace_cleared_on_proxy_type() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, RootUserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -585,7 +540,7 @@ fn nested_transparent_wrappers_opaque_proxy() {
         id: Outer,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Parent, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap());
 }
 
 #[test]
@@ -602,7 +557,7 @@ fn enum_rename_all_struct_variant_with_opaque_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -617,7 +572,7 @@ fn struct_with_bytes_and_opaque_proxy_fields() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Mixed, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Mixed).unwrap());
 }
 
 #[test]
@@ -633,7 +588,7 @@ fn enum_adjacent_tagging_with_opaque_proxy_struct_variant() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -646,7 +601,7 @@ fn enum_internal_tagging_newtype_opaque_proxy() {
         User(#[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -658,7 +613,7 @@ fn rename_all_override_on_renamed_opaque_proxy_field() {
         owner_user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -674,10 +629,8 @@ fn tuple_variant_skip_one_opaque_proxy_one_normal() {
         ),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
-
-// --- Enum: struct vs tuple vs newtype dispatch ---
 
 #[test]
 fn enum_all_variant_kinds_with_opaque_proxy() {
@@ -694,7 +647,7 @@ fn enum_all_variant_kinds_with_opaque_proxy() {
         Tuple(u32, #[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -703,11 +656,10 @@ fn enum_newtype_single_field_opaque_proxy_dispatches_as_newtype() {
     #[repr(C)]
     #[allow(dead_code)]
     enum Event {
-        // Tuple field name "0" → newtype variant, not struct variant.
         Only(#[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -716,14 +668,13 @@ fn enum_struct_single_named_field_opaque_proxy_dispatches_as_struct() {
     #[repr(C)]
     #[allow(dead_code)]
     enum Event {
-        // Named field → struct variant, not newtype.
         SignIn {
             #[facet(opaque, proxy = UserId)]
             user_id: WithoutFacet,
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -735,7 +686,7 @@ fn enum_tuple_multi_field_opaque_proxy_dispatches_as_tuple() {
         Pair(#[facet(opaque, proxy = UserId)] WithoutFacet, u32),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -751,7 +702,7 @@ fn enum_struct_variant_transparent_wrapper_opaque_proxy_field() {
         SignIn { wrapper: Wrapper },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -767,7 +718,7 @@ fn enum_tuple_variant_transparent_wrapper_opaque_proxy_field() {
         Pair(Wrapper, u32),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -783,7 +734,7 @@ fn enum_struct_variant_tuple_field_and_opaque_proxy_field() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -819,10 +770,8 @@ fn enum_tuple_variant_vec_opaque_proxy() {
         Users(#[facet(opaque, proxy = UserIdList)] WithoutFacetList),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId, UserIdList).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
-
-// --- Enum: rename / rename_all / namespace on type ---
 
 #[test]
 fn enum_type_rename_with_opaque_proxy_variants() {
@@ -839,7 +788,7 @@ fn enum_type_rename_with_opaque_proxy_variants() {
         Pair(u32, #[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -858,7 +807,7 @@ fn enum_namespace_on_type_with_opaque_proxy_variants() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -871,7 +820,7 @@ fn enum_rename_all_tuple_variant_opaque_proxy() {
         SignInPair(u32, #[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -884,7 +833,7 @@ fn enum_rename_all_newtype_variant_opaque_proxy() {
         OwnerUser(#[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -898,7 +847,7 @@ fn enum_rename_all_with_variant_rename_override_opaque_proxy() {
         OwnerUser(#[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -910,10 +859,8 @@ fn rename_all_snake_case_on_opaque_proxy_field() {
         owner_user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
-
-// --- Enum tagging + variant shape ---
 
 #[test]
 fn enum_adjacent_tagging_tuple_variant_opaque_proxy() {
@@ -925,7 +872,7 @@ fn enum_adjacent_tagging_tuple_variant_opaque_proxy() {
         Pair(u32, #[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -941,10 +888,8 @@ fn enum_internal_tagging_struct_variant_opaque_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
-
-// --- Enum skip paths ---
 
 #[test]
 fn enum_skip_newtype_variant_with_opaque_proxy() {
@@ -957,11 +902,11 @@ fn enum_skip_newtype_variant_with_opaque_proxy() {
         Hidden(#[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
-fn enum_struct_variant_only_skipped_opaque_proxy_becomes_unit() {
+fn enum_struct_variant_skipped_proxy_preserves_empty_struct() {
     #[derive(Facet)]
     #[repr(C)]
     #[allow(dead_code)]
@@ -973,11 +918,11 @@ fn enum_struct_variant_only_skipped_opaque_proxy_becomes_unit() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
-fn enum_tuple_variant_only_skipped_opaque_proxy_becomes_unit() {
+fn enum_tuple_variant_skips_proxy_and_keeps_number() {
     #[derive(Facet)]
     #[repr(C)]
     #[allow(dead_code)]
@@ -990,10 +935,8 @@ fn enum_tuple_variant_only_skipped_opaque_proxy_becomes_unit() {
         ),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
-
-// --- Namespace on struct-variant proxy field ---
 
 #[test]
 fn enum_struct_variant_field_namespace_with_opaque_proxy() {
@@ -1010,10 +953,79 @@ fn enum_struct_variant_field_namespace_with_opaque_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
-// --- Transparent bytes wrapper alongside opaque proxy (reflection only) ---
+#[test]
+fn struct_option_transparent_proxy_respects_field_namespace() {
+    use crate as fg;
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(#[facet(opaque, proxy = UserId)] WithoutFacet);
+
+    #[derive(Facet)]
+    struct Holder {
+        #[facet(fg::namespace = "wire")]
+        user_id: Option<Wrapper>,
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
+}
+
+#[test]
+fn tuple_struct_option_transparent_proxy_respects_field_namespace() {
+    use crate as fg;
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(#[facet(opaque, proxy = UserId)] WithoutFacet);
+
+    #[derive(Facet)]
+    struct Holder(#[facet(fg::namespace = "wire")] Option<Wrapper>);
+
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
+}
+
+#[test]
+fn enum_struct_option_transparent_proxy_respects_field_namespace() {
+    use crate as fg;
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(#[facet(opaque, proxy = UserId)] WithoutFacet);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        SignIn {
+            #[facet(fg::namespace = "wire")]
+            user_id: Option<Wrapper>,
+        },
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
+}
+
+#[test]
+fn enum_tuple_option_transparent_proxy_inherits_enum_namespace() {
+    use crate as fg;
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(#[facet(opaque, proxy = UserId)] WithoutFacet);
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "wire")]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        SignIn(Option<Wrapper>),
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
+}
 
 #[test]
 fn struct_transparent_bytes_wrapper_and_opaque_proxy() {
@@ -1030,10 +1042,8 @@ fn struct_transparent_bytes_wrapper_and_opaque_proxy() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Mixed, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Mixed).unwrap());
 }
-
-// --- Regular (non-opaque) field using proxy newtype ---
 
 #[test]
 fn struct_field_optional_proxy_newtype() {
@@ -1042,10 +1052,8 @@ fn struct_field_optional_proxy_newtype() {
         user_id: OptionalUserId,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId, OptionalUserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
-
-// --- Deep nesting, composition, and cross-attribute stacks ---
 
 #[test]
 fn nested_transparent_three_layers_opaque_proxy() {
@@ -1066,7 +1074,7 @@ fn nested_transparent_three_layers_opaque_proxy() {
         id: Outer,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Parent, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap());
 }
 
 #[test]
@@ -1082,7 +1090,7 @@ fn enum_newtype_variant_transparent_wrapper_opaque_proxy() {
         User(Wrapper),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1097,7 +1105,7 @@ fn enum_tuple_variant_two_opaque_proxy_fields() {
         ),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId, OrgId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1113,7 +1121,7 @@ fn enum_struct_variant_option_transparent_wrapper_opaque_proxy() {
         SignIn { user_id: Option<Wrapper> },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1127,7 +1135,7 @@ fn box_transparent_wrapper_opaque_proxy_field() {
         user_id: Box<Wrapper>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1141,7 +1149,7 @@ fn option_box_transparent_wrapper_opaque_proxy() {
         user_id: Option<Box<Wrapper>>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1158,7 +1166,7 @@ fn enum_adjacent_tagging_transparent_wrapper_tuple_variant() {
         Pair(Wrapper, u32),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -1175,7 +1183,7 @@ fn enum_internal_tagging_transparent_wrapper_newtype_variant() {
         User(Wrapper),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -1187,7 +1195,7 @@ fn enum_tuple_variant_unit_and_opaque_proxy() {
         Mixed((), #[facet(opaque, proxy = UserId)] WithoutFacet, u32),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1203,7 +1211,7 @@ fn enum_tuple_variant_option_transparent_wrapper() {
         Maybe(Option<Wrapper>, u32),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1217,7 +1225,7 @@ fn namespace_cleared_on_opaque_proxy_field() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1234,7 +1242,7 @@ fn enum_rename_all_kebab_case_opaque_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1249,7 +1257,7 @@ fn enum_struct_variant_nested_newtype_opaque_proxy_field() {
         SignIn { inner: Inner },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1264,7 +1272,7 @@ fn enum_newtype_variant_nested_newtype_opaque_proxy() {
         User(Inner),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1281,7 +1289,7 @@ fn struct_field_nested_enum_with_opaque_proxy_variant() {
         event: InnerEvent,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1300,7 +1308,7 @@ fn enum_variant_holding_enum_with_opaque_proxy() {
         Wrapped(InnerEvent),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(OuterEvent, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(OuterEvent).unwrap());
 }
 
 #[test]
@@ -1316,7 +1324,7 @@ fn skip_on_transparent_wrapper_field() {
         user_id: Wrapper,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1338,7 +1346,7 @@ fn enum_struct_variant_bytes_transparent_and_opaque_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1356,7 +1364,7 @@ fn vec_nested_transparent_wrappers_opaque_proxy() {
         ids: Vec<Outer>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1367,7 +1375,7 @@ fn tuple_struct_nested_tuple_struct_opaque_proxy() {
     #[derive(Facet)]
     struct Outer(Inner, u32);
 
-    insta::assert_yaml_snapshot!(reflect!(Outer, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Outer).unwrap());
 }
 
 #[test]
@@ -1381,7 +1389,7 @@ fn enum_skip_tuple_variant_with_opaque_proxy() {
         Hidden(#[facet(opaque, proxy = UserId)] WithoutFacet, u32),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1400,7 +1408,7 @@ fn struct_mixed_transparent_bytes_wrapper_opaque_proxy_and_rust_tuple() {
         user_id: WithoutFacet,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Mixed, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Mixed).unwrap());
 }
 
 #[test]
@@ -1419,7 +1427,7 @@ fn enum_struct_variant_rust_tuple_and_nested_transparent_opaque_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1442,7 +1450,7 @@ fn enum_adjacent_tagging_all_variant_kinds_opaque_proxy() {
         Pair(u32, #[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -1458,10 +1466,8 @@ fn struct_field_hash_map_with_transparent_wrapper_values() {
         users_by_label: HashMap<String, Wrapper>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
-
-// --- Maximum-depth paths: wrappers through every container kind ---
 
 #[test]
 fn enum_newtype_variant_option_transparent_wrapper_opaque_proxy() {
@@ -1476,7 +1482,7 @@ fn enum_newtype_variant_option_transparent_wrapper_opaque_proxy() {
         MaybeUser(Option<Wrapper>),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1487,10 +1493,11 @@ fn nested_option_transparent_wrapper_opaque_proxy() {
 
     #[derive(Facet)]
     struct Holder {
+        #[expect(clippy::option_option)]
         user_id: Option<Option<Wrapper>>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1504,7 +1511,7 @@ fn vec_option_transparent_wrapper_opaque_proxy() {
         maybe_users: Vec<Option<Wrapper>>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1520,7 +1527,7 @@ fn arc_transparent_wrapper_opaque_proxy() {
         user_id: Arc<Wrapper>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1534,7 +1541,7 @@ fn reference_transparent_wrapper_opaque_proxy() {
         user_id: &'a Wrapper,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1548,7 +1555,7 @@ fn array_transparent_wrapper_opaque_proxy() {
         ids: [Wrapper; 2],
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1570,7 +1577,7 @@ fn box_nested_transparent_three_layers_opaque_proxy() {
         user_id: Box<Outer>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1586,7 +1593,7 @@ fn enum_struct_variant_single_transparent_wrapper_field() {
         SignIn { user_id: Wrapper },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1602,7 +1609,7 @@ fn enum_tuple_variant_single_transparent_wrapper_field() {
         Only(Wrapper),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1618,7 +1625,7 @@ fn enum_tuple_variant_two_transparent_wrapper_fields() {
         Pair(Wrapper, Wrapper),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1641,7 +1648,7 @@ fn enum_struct_variant_two_transparent_proxy_fields() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId, OrgId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1655,11 +1662,11 @@ fn tree_enum_with_opaque_proxy_in_struct_variant() {
             owner_id: WithoutFacet,
         },
         Branch {
-            children: Vec<Tree>,
+            children: Vec<Self>,
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Tree, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Tree).unwrap());
 }
 
 #[test]
@@ -1679,7 +1686,7 @@ fn enum_wrapped_nested_enum_with_opaque_proxy() {
         Direct { inner: InnerEvent },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(OuterEvent, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(OuterEvent).unwrap());
 }
 
 #[test]
@@ -1699,7 +1706,7 @@ fn enum_tuple_variant_rust_tuple_transparent_wrapper_and_proxy() {
         ),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1719,7 +1726,7 @@ fn skip_on_transparent_wrapper_in_enum_struct_variant() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1742,7 +1749,7 @@ fn enum_adjacent_tagging_rename_all_kebab_transparent_and_proxy() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -1756,7 +1763,7 @@ fn transparent_wrapper_over_optional_proxy_newtype() {
         user_id: Wrapper,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId, OptionalUserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1770,7 +1777,7 @@ fn struct_field_reference_option_transparent_wrapper() {
         user_id: &'a Option<Wrapper>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1791,7 +1798,7 @@ fn enum_struct_variant_hash_map_and_option_box_transparent() {
         },
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1808,7 +1815,7 @@ fn enum_internal_tagging_tuple_variant_transparent_and_proxy() {
         Pair(Wrapper, #[facet(opaque, proxy = UserId)] WithoutFacet),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Message, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Message).unwrap());
 }
 
 #[test]
@@ -1827,7 +1834,7 @@ fn vec_box_nested_transparent_opaque_proxy() {
         ids: Vec<Box<Outer>>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Holder, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Holder).unwrap());
 }
 
 #[test]
@@ -1851,7 +1858,7 @@ fn enum_newtype_variant_nested_transparent_three_layers() {
         User(Outer),
     }
 
-    insta::assert_yaml_snapshot!(reflect!(Event, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(Event).unwrap());
 }
 
 #[test]
@@ -1876,24 +1883,21 @@ fn struct_mixed_every_container_kind_with_transparent_proxy() {
         map: HashMap<String, Wrapper>,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(KitchenSink, UserId).unwrap());
+    insta::assert_yaml_snapshot!(reflect!(KitchenSink).unwrap());
 }
 
-// --- Negative / limitation cases ---
-
 #[test]
-fn struct_only_opaque_option_without_proxy_becomes_unit() {
+fn struct_only_opaque_option_without_proxy_is_an_error() {
     #[derive(Facet)]
     struct OnlyOpaque {
         #[facet(opaque)]
         hidden: WithoutFacetOption,
     }
 
-    insta::assert_yaml_snapshot!(reflect!(OnlyOpaque).unwrap(), @"
-    ? namespace: ROOT
-      name: OnlyOpaque
-    : UNITSTRUCT: []
-    ");
+    assert!(matches!(
+        reflect!(OnlyOpaque),
+        Err(crate::Error::OpaqueFieldNotSkipped { .. })
+    ));
 }
 
 #[test]
@@ -1902,7 +1906,7 @@ fn enum_newtype_variant_option_opaque_without_proxy() {
     #[repr(C)]
     #[allow(dead_code)]
     enum Event {
-        Maybe(#[facet(opaque)] WithoutFacetOption),
+        Maybe(#[facet(skip, opaque)] WithoutFacetOption),
     }
 
     insta::assert_yaml_snapshot!(reflect!(Event).unwrap(), @"

@@ -46,7 +46,7 @@ fn proxy_convert_out_succeeds() {
 fn proxy_convert_in_succeeds() {
     let proxy_def = user_id_field_proxy();
     let proxy = UserId("user-42".to_string());
-    let proxy_const = PtrConst::new_sized(&proxy as *const UserId);
+    let proxy_const = PtrConst::new_sized(&raw const proxy);
     let mut target_storage = MaybeUninit::<WithoutFacet>::uninit();
     let target_ptr = PtrUninit::from_maybe_uninit(&mut target_storage);
 
@@ -86,8 +86,6 @@ fn nested_transparent_proxy_convert_out_succeeds() {
     assert_eq!(proxy.0, "nested-user");
 }
 
-// Wire errors fail during proxy deserialization. Before convert_in runs.
-
 struct BadTarget(String);
 
 #[derive(Facet)]
@@ -112,7 +110,7 @@ impl TryFrom<&BadTarget> for BadProxy {
         if value.0.is_empty() {
             Err("empty id is invalid")
         } else {
-            Ok(BadProxy(value.0.clone()))
+            Ok(Self(value.0.clone()))
         }
     }
 }
@@ -131,7 +129,6 @@ fn proxy_convert_surfaces_try_from_errors() {
     };
     let proxy_def = struct_type.fields[0].proxy().expect("proxy should be set");
 
-    // convert_out fails when TryFrom rejects the value.
     let bad_view = WithFailingProxy {
         user_id: BadTarget(String::new()),
     };
@@ -146,9 +143,8 @@ fn proxy_convert_surfaces_try_from_errors() {
         "unexpected error: {out_err}"
     );
 
-    // convert_in fails when TryFrom rejects the value.
     let bad_proxy = BadProxy(String::new());
-    let proxy_const = PtrConst::new_sized(&bad_proxy as *const BadProxy);
+    let proxy_const = PtrConst::new_sized(&raw const bad_proxy);
     let mut target_storage = MaybeUninit::<BadTarget>::uninit();
     let target_ptr = PtrUninit::from_maybe_uninit(&mut target_storage);
 

@@ -5,20 +5,17 @@ using System.Collections.ObjectModel;
 
 namespace Example;
 
-/// FFI view. Field holds a lattice type. Serialized as `UserId`.
 public partial class SignInView : ObservableObject {
     [ObservableProperty]
-    private UserId _userId;
+    public required partial UserId UserId { get; set; }
 }
 
-/// Domain ID with `Facet`. Wire anchor for typegen.
 public partial class UserId : ObservableObject {
     [ObservableProperty]
-    private string _value;
+    public required partial string Value { get; set; }
 }
 
-/// Newtype wrapper around an opaque lattice field. Serialized as `UserId`.
 public partial class UserIdWrapper : ObservableObject {
     [ObservableProperty]
-    private UserId _value;
+    public required partial UserId Value { get; set; }
 }

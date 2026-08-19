@@ -1,12 +1,12 @@
 ---
 source: crates/facet_generate/src/reflection/tests.rs
-expression: registry
+expression: reflect!(WithFacet).unwrap()
 ---
 ? namespace: ROOT
   name: UserId
 : NEWTYPESTRUCT:
     - STR
-    - - "Domain ID with `Facet`. Wire anchor for typegen."
+    - []
 ? namespace: ROOT
   name: WithFacet
 : STRUCT:

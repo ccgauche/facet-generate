@@ -1,6 +1,6 @@
 ---
 source: crates/facet_generate/src/reflection/opaque_proxy_combinations.rs
-expression: "reflect!(Event, UserId).unwrap()"
+expression: reflect!(Event).unwrap()
 ---
 ? namespace: ROOT
   name: Event
@@ -23,4 +23,4 @@ expression: "reflect!(Event, UserId).unwrap()"
   name: UserId
 : NEWTYPESTRUCT:
     - STR
-    - - "Domain ID with `Facet`. Wire anchor for typegen."
+    - []

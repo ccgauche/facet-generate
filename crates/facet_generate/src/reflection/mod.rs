@@ -158,7 +158,7 @@ const OPAQUE_NEWTYPE_FIELD: &str = "the one field of the newtype struct is `#[fa
     the generated type can't leave it out. Change the field to a type that can be generated. Or, \
     to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`";
 
-fn field_shape(field: &Field) -> &'static Shape {
+fn wire_shape(field: &Field) -> &'static Shape {
     field.proxy_shape().unwrap_or_else(|| field.shape())
 }
 
@@ -691,10 +691,9 @@ impl RegistryBuilder {
     /// The format of `field`, a field of `owner` at `position`, once the containers it reaches
     /// are registered.
     ///
-    /// The field is not skipped, so an opaque field without a proxy (one that has `#[facet(opaque)]`, or whose
-    /// type holds a type that has it) is an error: serde writes the field, but reflection can't
-    /// see its type. At [`FieldPosition::NewTypeStruct`], where `skip` has no effect, the result
-    /// is `None`, and the caller reports the error of a newtype struct.
+    /// An unskipped opaque field without a proxy is an error. Serde writes the field,
+    /// but reflection cannot see its type. At [`FieldPosition::NewTypeStruct`], where
+    /// `skip` has no effect, the result is `None`, and the caller reports the error of a newtype struct.
     ///
     /// The reference and the registration are made with the same namespace stack, so they
     /// agree. The container being built is not in the registry yet, so the registration cannot
@@ -713,7 +712,7 @@ impl RegistryBuilder {
         field: &Field,
         position: FieldPosition,
     ) -> Result<Option<Format>, Error> {
-        let field_shape = field_shape(field);
+        let field_shape = wire_shape(field);
         let format = match self.reference_to(field_shape) {
             Ok(format) => format,
             Err(ReferenceError::Opaque { .. }) if position == FieldPosition::NewTypeStruct => {
@@ -950,7 +949,7 @@ impl RegistryBuilder {
             // reference to it is a `Format::Tuple` — so only its elements are registered.
             Type::User(UserType::Struct(struct_type)) if struct_type.kind == StructKind::Tuple => {
                 for field in struct_type.fields {
-                    self.register_reachable(field_shape(field))?;
+                    self.register_reachable(wire_shape(field))?;
                 }
                 return Ok(());
             }
@@ -1326,7 +1325,7 @@ fn bytes_attribute_format(owner: FieldOwner, field: &Field) -> Result<Option<For
 /// [`Error::InvalidBytesField`] if the type of the field can't be bytes. The error names
 /// `container`, the field and its type.
 fn bytes_format(container: String, field: &Field) -> Result<Format, Error> {
-    let declared = field_shape(field);
+    let declared = wire_shape(field);
     let (is_option, shape) = match declared.def {
         Def::Option(option_def) => (true, option_def.t),
         _ => (false, declared),
@@ -1518,7 +1517,7 @@ fn reference_format(
             {
                 let mut tuple_formats = vec![];
                 for field in struct_type.fields {
-                    tuple_formats.push(reference_format(field_shape(field), wrapper, name_of)?);
+                    tuple_formats.push(reference_format(wire_shape(field), wrapper, name_of)?);
                 }
                 return Ok(Format::Tuple(tuple_formats));
             }
@@ -1583,7 +1582,6 @@ mod namespace_tests;
 #[cfg(test)]
 #[path = "reference_tests.rs"]
 mod reference_tests;
-
 
 #[cfg(test)]
 pub(crate) mod opaque_proxy_fixtures;

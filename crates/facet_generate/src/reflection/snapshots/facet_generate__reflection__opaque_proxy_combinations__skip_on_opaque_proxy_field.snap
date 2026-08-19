@@ -1,12 +1,7 @@
 ---
 source: crates/facet_generate/src/reflection/opaque_proxy_combinations.rs
-expression: "reflect!(WithSkip, UserId).unwrap()"
+expression: reflect!(WithSkip).unwrap()
 ---
-? namespace: ROOT
-  name: UserId
-: NEWTYPESTRUCT:
-    - STR
-    - - "Domain ID with `Facet`. Wire anchor for typegen."
 ? namespace: ROOT
   name: WithSkip
 : STRUCT:
