@@ -535,7 +535,6 @@ impl RegistryBuilder {
             StructKind::TupleStruct => {
                 if struct_type.fields.len() == 1 {
                     let field = struct_type.fields[0];
-                    let field_shape = field.shape();
 
                     // Check if this is a transparent struct
                     let is_transparent = is_transparent_shape(shape);
@@ -543,9 +542,7 @@ impl RegistryBuilder {
                     if is_transparent {
                         // For transparent structs, don't create a container - just process the inner type
                         // This will register the transparent struct with its inner type's format
-                        if !self.try_handle_bytes_attribute(&field) {
-                            self.format(field_shape)?;
-                        }
+                        self.handle_tuple_struct_field(&field)?;
                         self.pop_namespace();
                         return Ok(());
                     }
@@ -555,9 +552,7 @@ impl RegistryBuilder {
                     self.push_with_type_check(struct_name, container, shape)?;
 
                     // Process the inner field
-                    if !self.try_handle_bytes_attribute(&field) {
-                        self.format(field_shape)?;
-                    }
+                    self.handle_tuple_struct_field(&field)?;
                 } else {
                     // Handle tuple struct with multiple fields
                     let container = ContainerFormat::TupleStruct(vec![], shape.into());
@@ -567,9 +562,7 @@ impl RegistryBuilder {
                         if skip {
                             continue;
                         }
-                        if !self.try_handle_bytes_attribute(field) {
-                            self.format(field.shape())?;
-                        }
+                        self.handle_tuple_struct_field(field)?;
                     }
                 }
                 self.pop();
@@ -615,16 +608,22 @@ impl RegistryBuilder {
             return Ok(());
         }
 
-        if self.try_handle_option_field(field)? {
-            return Ok(());
-        }
-
-        if self.try_handle_tuple_struct_field(field)? {
-            return Ok(());
-        }
-
-        // Check for field-level namespace annotation
         let field_namespace = extract_namespace_from_field_attributes(field)?;
+
+        if field_namespace.is_explicit() {
+            self.push_namespace(field_namespace.clone());
+            let namespace = self.current_namespace().cloned();
+            let handled = self.try_handle_option_field(field, namespace.clone())?
+                || self.try_handle_tuple_struct_field(field, namespace)?;
+            self.pop_namespace();
+            if handled {
+                return Ok(());
+            }
+        } else if self.try_handle_option_field(field, None)?
+            || self.try_handle_tuple_struct_field(field, None)?
+        {
+            return Ok(());
+        }
 
         self.push_namespace(field_namespace.clone());
 
@@ -635,7 +634,59 @@ impl RegistryBuilder {
             return Ok(());
         };
 
-        // Process the type under the field-level namespace context
+        self.format_field_shape_under_namespace(field_shape, &field_namespace)?;
+        self.pop_namespace();
+
+        if let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut() {
+            let format = Named {
+                name: field_display_name(field),
+                doc: field.into(),
+                value: field_format,
+            };
+            named_formats.push(format);
+        }
+        Ok(())
+    }
+
+    // Process a field in a tuple-struct or newtype-struct container.
+    fn handle_tuple_struct_field(&mut self, field: &Field) -> Result<(), Error> {
+        if self.try_handle_bytes_attribute(field) {
+            return Ok(());
+        }
+
+        let field_namespace = extract_namespace_from_field_attributes(field)?;
+
+        if field_namespace.is_explicit() {
+            self.push_namespace(field_namespace.clone());
+            let namespace = self.current_namespace().cloned();
+            let handled = self.try_handle_option_field(field, namespace)?;
+            self.pop_namespace();
+            if handled {
+                return Ok(());
+            }
+        } else if self.try_handle_option_field(field, None)? {
+            return Ok(());
+        }
+
+        let field_shape = field.shape();
+        self.push_namespace(field_namespace.clone());
+
+        if self.get_user_type_format(field_shape)?.is_none() {
+            // Skip this field if format is None (e.g. unknown opaque types)
+            self.pop_namespace();
+            return Ok(());
+        }
+
+        self.format_field_shape_under_namespace(field_shape, &field_namespace)?;
+        self.pop_namespace();
+        Ok(())
+    }
+
+    fn format_field_shape_under_namespace(
+        &mut self,
+        field_shape: &Shape,
+        field_namespace: &NamespaceAction,
+    ) -> Result<(), Error> {
         if let NamespaceAction::SetContext(ctx) = &field_namespace {
             if ctx.is_explicit() {
                 if let Namespace::Named(name) = &ctx.namespace {
@@ -648,17 +699,6 @@ impl RegistryBuilder {
             }
         } else {
             self.format(field_shape)?;
-        }
-
-        self.pop_namespace();
-
-        if let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut() {
-            let format = Named {
-                name: field_display_name(field),
-                doc: field.into(),
-                value: field_format,
-            };
-            named_formats.push(format);
         }
         Ok(())
     }
@@ -683,7 +723,11 @@ impl RegistryBuilder {
         true
     }
 
-    fn try_handle_option_field(&mut self, field: &Field) -> Result<bool, Error> {
+    fn try_handle_option_field(
+        &mut self,
+        field: &Field,
+        namespace_context: Option<Namespace>,
+    ) -> Result<bool, Error> {
         let field_shape = field.shape();
         // Check if the field is an Option
         if field_shape.type_identifier == "Option"
@@ -692,7 +736,8 @@ impl RegistryBuilder {
             // Handle Option types directly
             let inner_shape = option_def.t();
             // Handle pointer types specially
-            let inner_format = get_format_for_shape(inner_shape)?;
+            let inner_format =
+                get_inner_format_with_context(inner_shape, namespace_context.as_ref())?;
             let option_format = Format::Option(Box::new(inner_format));
 
             if let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut() {
@@ -701,18 +746,28 @@ impl RegistryBuilder {
                     doc: field.into(),
                     value: option_format,
                 });
+            } else if let Some(ContainerFormat::TupleStruct(formats, _doc)) = self.get_mut() {
+                formats.push(option_format);
+            } else if let Some(ContainerFormat::NewTypeStruct(format, _doc)) = self.get_mut() {
+                **format = option_format;
             }
 
             // If the inner type is a user-defined type, we need to process it too
             if !matches!(inner_shape.def, Def::Scalar) {
+                self.processing_nested = true;
                 self.format(inner_shape)?;
+                self.processing_nested = false;
             }
             return Ok(true);
         }
         Ok(false)
     }
 
-    fn try_handle_tuple_struct_field(&mut self, field: &Field) -> Result<bool, Error> {
+    fn try_handle_tuple_struct_field(
+        &mut self,
+        field: &Field,
+        namespace_context: Option<Namespace>,
+    ) -> Result<bool, Error> {
         let field_shape = field.shape();
         // Check if the field is a tuple struct
         if let Type::User(UserType::Struct(inner_struct)) = &field_shape.ty {
@@ -721,21 +776,29 @@ impl RegistryBuilder {
                 let mut tuple_formats = vec![];
                 for tuple_field in inner_struct.fields {
                     let tuple_field_shape = tuple_field.shape();
-                    let field_format = get_inner_format(tuple_field_shape)?;
+                    let field_format = get_inner_format_with_context(
+                        tuple_field_shape,
+                        namespace_context.as_ref(),
+                    )?;
                     tuple_formats.push(field_format);
                 }
 
+                let tuple_format = if tuple_formats.is_empty() {
+                    Format::Unit
+                } else {
+                    Format::Tuple(tuple_formats)
+                };
+
                 if let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut() {
-                    let tuple_format = if tuple_formats.is_empty() {
-                        Format::Unit
-                    } else {
-                        Format::Tuple(tuple_formats)
-                    };
                     named_formats.push(Named {
                         name: field_display_name(field),
                         doc: field.into(),
                         value: tuple_format,
                     });
+                } else if let Some(ContainerFormat::TupleStruct(formats, _doc)) = self.get_mut() {
+                    formats.push(tuple_format);
+                } else if let Some(ContainerFormat::NewTypeStruct(format, _doc)) = self.get_mut() {
+                    **format = tuple_format;
                 }
                 return Ok(true);
             }
@@ -753,15 +816,18 @@ impl RegistryBuilder {
                 let inner_field = inner_struct.fields[0];
                 let inner_field_shape = inner_field.shape();
 
-                // Check if the inner type is a user-defined type that needs namespace-aware naming
-                let inner_format = if let Type::User(UserType::Struct(_) | UserType::Enum(_)) =
-                    &inner_field_shape.ty
-                {
-                    let namespaced_name = self.get_name_with_mappings(inner_field_shape)?;
-                    Format::TypeName(namespaced_name)
-                } else {
-                    get_inner_format(inner_field_shape)?
+                // Resolve the field format before applying the transparent wrapper's namespace.
+                let Some(inner_format) = self.resolve_transparent_field_format(field_shape)? else {
+                    return Ok(true);
                 };
+
+                if matches!(inner_format, Format::TypeName(_)) {
+                    self.push_namespace(transparent_namespace);
+                    self.processing_nested = true;
+                    self.format(inner_field_shape)?;
+                    self.processing_nested = false;
+                    self.pop_namespace();
+                }
 
                 if let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut() {
                     named_formats.push(Named {
@@ -769,18 +835,40 @@ impl RegistryBuilder {
                         doc: field.into(),
                         value: inner_format,
                     });
+                } else if let Some(ContainerFormat::TupleStruct(formats, _doc)) = self.get_mut() {
+                    formats.push(inner_format);
+                } else if let Some(ContainerFormat::NewTypeStruct(format, _doc)) = self.get_mut() {
+                    **format = inner_format;
                 }
-
-                // Process the inner type with the namespace context of the transparent struct
-                self.push_namespace(transparent_namespace);
-                self.format(inner_field_shape)?;
-                self.pop_namespace();
 
                 return Ok(true);
             }
         }
 
         Ok(false)
+    }
+
+    fn resolve_transparent_field_format(
+        &mut self,
+        mut shape: &Shape,
+    ) -> Result<Option<Format>, Error> {
+        while is_transparent_shape(shape) {
+            if let Type::User(UserType::Struct(inner_struct)) = &shape.ty
+                && inner_struct.kind == StructKind::TupleStruct
+                && inner_struct.fields.len() == 1
+            {
+                let inner_field = inner_struct.fields[0];
+                if let Some(format) = self.get_user_type_format(inner_field.shape())? {
+                    return Ok(Some(format));
+                }
+                shape = inner_field.shape();
+            } else if let Some(inner) = shape.inner {
+                shape = inner;
+            } else {
+                break;
+            }
+        }
+        self.get_user_type_format(shape)
     }
 
     fn format_enum(&mut self, enum_type: &EnumType, shape: &Shape) -> Result<(), Error> {
@@ -885,16 +973,33 @@ impl RegistryBuilder {
         }
         let field_shape = field.shape();
         if is_transparent_shape(field_shape)
-            && let Some(inner) = field_shape.inner
-            && let Some(format) = self.get_user_type_format(inner)?
+            && let Type::User(UserType::Struct(inner_struct)) = &field_shape.ty
+            && inner_struct.kind == StructKind::TupleStruct
+            && inner_struct.fields.len() == 1
+        {
+            let inner_field = inner_struct.fields[0];
+            let inner_field_shape = inner_field.shape();
+            if let Some(format) = self.resolve_transparent_field_format(field_shape)? {
+                if !matches!(inner_field_shape.def, Def::Scalar) {
+                    self.format(inner_field_shape)?;
+                }
+                return Ok(VariantFormat::NewType(Box::new(format)));
+            }
+            return Ok(VariantFormat::Unit);
+        }
+        if is_transparent_shape(field_shape)
+            && field_shape.inner.is_some()
+            && let Some(format) = self.get_user_type_format(field_shape)?
         {
             return Ok(VariantFormat::NewType(Box::new(format)));
         }
-        if let Def::Option(v) = field_shape.def
-            && let Some(format) = self.get_user_type_format(v.t)?
-        {
+        if let Def::Option(v) = field_shape.def {
+            let inner_shape = v.t();
+            let Some(inner_format) = self.get_user_type_format(inner_shape)? else {
+                return Ok(VariantFormat::Unit);
+            };
             return Ok(VariantFormat::NewType(Box::new(Format::Option(Box::new(
-                format,
+                inner_format,
             )))));
         }
 
@@ -1029,32 +1134,16 @@ impl RegistryBuilder {
 
             // Check for field-level namespace annotation
             let field_namespace = extract_namespace_from_field_attributes(field)?;
-
             self.push_namespace(field_namespace.clone());
+            let namespace = self.current_namespace().cloned();
 
-            // Handle Option types specially (like handle_struct_field does)
-            if field_shape.type_identifier == "Option"
-                && let Def::Option(option_def) = field_shape.def
-            {
-                let inner_shape = option_def.t();
-                let inner_format =
-                    get_inner_format_with_context(inner_shape, self.current_namespace())?;
-                let option_format = Format::Option(Box::new(inner_format));
-
-                // Process any user-defined types in the nested structure
-                if !matches!(inner_shape.def, Def::Scalar) {
-                    self.format(inner_shape)?;
-                }
-
+            if self.try_handle_option_field(field, namespace.clone())? {
                 self.pop_namespace();
+                continue;
+            }
 
-                if let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut() {
-                    named_formats.push(Named {
-                        name: field_display_name(field),
-                        doc: field.into(),
-                        value: option_format,
-                    });
-                }
+            if self.try_handle_tuple_struct_field(field, namespace)? {
+                self.pop_namespace();
                 continue;
             }
 
@@ -1137,21 +1226,60 @@ impl RegistryBuilder {
                 }
                 continue;
             }
-            // Use the namespace context of the current enum for its variant fields
-            let transparent_namespace = extract_namespace_from_shape(shape)?;
 
-            self.push_namespace(transparent_namespace);
-            self.format(field.shape())?;
+            let field_namespace = extract_namespace_from_field_attributes(field)?;
+            match &field_namespace {
+                NamespaceAction::Inherit => {
+                    let enum_namespace = extract_namespace_from_shape(shape)?;
+                    self.push_namespace(enum_namespace);
+                }
+                other => self.push_namespace(other.clone()),
+            }
+            let namespace = self.current_namespace().cloned();
+
+            if self.try_handle_option_field(field, namespace.clone())? {
+                self.pop_namespace();
+                continue;
+            }
+
+            if self.try_handle_tuple_struct_field(field, namespace)? {
+                self.pop_namespace();
+                continue;
+            }
+
+            let field_shape = field.shape();
+            let Some(_) = self.get_user_type_format(field_shape)? else {
+                self.pop_namespace();
+                continue;
+            };
+
+            if let NamespaceAction::SetContext(ctx) = &field_namespace {
+                if ctx.is_explicit() {
+                    if let Namespace::Named(name) = &ctx.namespace {
+                        self.format_with_namespace_override(field_shape, name)?;
+                    } else {
+                        self.format(field_shape)?;
+                    }
+                } else {
+                    self.format(field_shape)?;
+                }
+            } else {
+                self.format(field_shape)?;
+            }
+
             self.pop_namespace();
         }
 
         // Extract the formats from the temporary container
-        let variant_format =
-            if let Some(ContainerFormat::TupleStruct(formats, _doc)) = self.registry.get(&temp) {
-                VariantFormat::Tuple(formats.clone())
-            } else {
+        let variant_format = match self.registry.get(&temp) {
+            Some(ContainerFormat::TupleStruct(formats, _doc)) if formats.is_empty() => {
                 VariantFormat::Unit
-            };
+            }
+            Some(ContainerFormat::TupleStruct(formats, _doc)) => {
+                VariantFormat::Tuple(formats.clone())
+            }
+            _ => VariantFormat::Unit,
+        };
 
         // Clean up the temporary container
         let _removed = self.registry.remove(&temp);
