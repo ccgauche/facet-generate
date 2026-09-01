@@ -601,7 +601,7 @@ impl RegistryBuilder {
     }
 
     fn handle_struct_field(&mut self, field: &Field) -> Result<(), Error> {
-        let field_shape = field.shape();
+        let field_shape = reflection_shape_for_field(field);
 
         // Check for field-level attributes first
         if self.try_handle_bytes_attribute(field) {
@@ -628,7 +628,7 @@ impl RegistryBuilder {
         self.push_namespace(field_namespace.clone());
 
         // Now determine the proper format with the field-level context in place
-        let Some(field_format) = self.get_user_type_format(field_shape)? else {
+        let Some(field_format) = self.get_user_type_format_for_field(field)? else {
             // Skip this field if format is None (e.g. unknown opaque types)
             self.pop_namespace();
             return Ok(());
@@ -668,10 +668,10 @@ impl RegistryBuilder {
             return Ok(());
         }
 
-        let field_shape = field.shape();
+        let field_shape = reflection_shape_for_field(field);
         self.push_namespace(field_namespace.clone());
 
-        if self.get_user_type_format(field_shape)?.is_none() {
+        if self.get_user_type_format_for_field(field)?.is_none() {
             // Skip this field if format is None (e.g. unknown opaque types)
             self.pop_namespace();
             return Ok(());
@@ -687,7 +687,7 @@ impl RegistryBuilder {
         field_shape: &Shape,
         field_namespace: &NamespaceAction,
     ) -> Result<(), Error> {
-        if let NamespaceAction::SetContext(ctx) = &field_namespace {
+        if let NamespaceAction::SetContext(ctx) = field_namespace {
             if ctx.is_explicit() {
                 if let Namespace::Named(name) = &ctx.namespace {
                     self.format_with_namespace_override(field_shape, name)?;
@@ -728,6 +728,10 @@ impl RegistryBuilder {
         field: &Field,
         namespace_context: Option<Namespace>,
     ) -> Result<bool, Error> {
+        if field_has_opaque_proxy(field) {
+            return Ok(false);
+        }
+
         let field_shape = field.shape();
         // Check if the field is an Option
         if field_shape.type_identifier == "Option"
@@ -735,9 +739,10 @@ impl RegistryBuilder {
         {
             // Handle Option types directly
             let inner_shape = option_def.t();
-            // Handle pointer types specially
-            let inner_format =
-                get_inner_format_with_context(inner_shape, namespace_context.as_ref())?;
+            let inner_format = match self.resolve_peeled_opaque_proxy_format(inner_shape)? {
+                Some(format) => format,
+                None => get_inner_format_with_context(inner_shape, namespace_context.as_ref())?,
+            };
             let option_format = Format::Option(Box::new(inner_format));
 
             if let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut() {
@@ -768,6 +773,10 @@ impl RegistryBuilder {
         field: &Field,
         namespace_context: Option<Namespace>,
     ) -> Result<bool, Error> {
+        if field_has_opaque_proxy(field) {
+            return Ok(false);
+        }
+
         let field_shape = field.shape();
         // Check if the field is a tuple struct
         if let Type::User(UserType::Struct(inner_struct)) = &field_shape.ty {
@@ -814,7 +823,7 @@ impl RegistryBuilder {
                 let transparent_namespace = extract_namespace_from_shape(field_shape)?;
 
                 let inner_field = inner_struct.fields[0];
-                let inner_field_shape = inner_field.shape();
+                let inner_field_shape = reflection_shape_for_field(&inner_field);
 
                 // Resolve the field format before applying the transparent wrapper's namespace.
                 let Some(inner_format) = self.resolve_transparent_field_format(field_shape)? else {
@@ -848,6 +857,94 @@ impl RegistryBuilder {
         Ok(false)
     }
 
+    /// Peel container layers (`Option`, `Box`, `Vec`, maps, …) and transparent wrappers to reach
+    /// an opaque+proxy inner type. Returns `None` when no opaque+proxy peel applies.
+    ///
+    /// Reference types (`&T`) peel to the inner format without retaining a reference wrapper —
+    /// generated clients see the pointee type (e.g. `OPTION<UserId>` for `&Option<Wrapper>`).
+    fn resolve_peeled_opaque_proxy_format(
+        &mut self,
+        shape: &Shape,
+    ) -> Result<Option<Format>, Error> {
+        if let Type::Pointer(PointerType::Reference(pt) | PointerType::Raw(pt)) = &shape.ty {
+            if let Some(format) = self.resolve_peeled_opaque_proxy_format(pt.target)? {
+                return Ok(Some(format));
+            }
+            return Ok(None);
+        }
+        if let Def::Option(option_def) = shape.def {
+            if let Some(inner_format) = self.resolve_peeled_opaque_proxy_format(option_def.t())? {
+                return Ok(Some(Format::Option(Box::new(inner_format))));
+            }
+            return Ok(None);
+        }
+        if let Def::Pointer(pointer_def) = shape.def {
+            if let Some(pointee) = pointer_def.pointee
+                && let Some(format) = self.resolve_peeled_opaque_proxy_format(pointee)?
+            {
+                return Ok(Some(format));
+            }
+            return Ok(None);
+        }
+        if let Def::List(list_def) = shape.def {
+            if let Some(inner_format) = self.resolve_peeled_opaque_proxy_format(list_def.t())? {
+                return Ok(Some(Format::Seq(Box::new(inner_format))));
+            }
+            return Ok(None);
+        }
+        if let Def::Slice(slice_def) = shape.def {
+            if let Some(inner_format) = self.resolve_peeled_opaque_proxy_format(slice_def.t())? {
+                return Ok(Some(Format::Seq(Box::new(inner_format))));
+            }
+            return Ok(None);
+        }
+        if let Def::Set(set_def) = shape.def {
+            if let Some(inner_format) = self.resolve_peeled_opaque_proxy_format(set_def.t())? {
+                return Ok(Some(Format::Set(Box::new(inner_format))));
+            }
+            return Ok(None);
+        }
+        if let Def::Map(map_def) = shape.def {
+            let key_peeled = self.resolve_peeled_opaque_proxy_format(map_def.k())?;
+            let value_peeled = self.resolve_peeled_opaque_proxy_format(map_def.v())?;
+            if key_peeled.is_none() && value_peeled.is_none() {
+                return Ok(None);
+            }
+            let key_format = match key_peeled {
+                Some(format) => format,
+                None => match self.get_user_type_format(map_def.k())? {
+                    Some(format) => format,
+                    None => return Ok(None),
+                },
+            };
+            let value_format = match value_peeled {
+                Some(format) => format,
+                None => match self.get_user_type_format(map_def.v())? {
+                    Some(format) => format,
+                    None => return Ok(None),
+                },
+            };
+            return Ok(Some(Format::Map {
+                key: Box::new(key_format),
+                value: Box::new(value_format),
+            }));
+        }
+        if let Def::Array(array_def) = shape.def {
+            if let Some(content) = self.resolve_peeled_opaque_proxy_format(array_def.t())? {
+                return Ok(Some(Format::TupleArray {
+                    content: Box::new(content),
+                    size: array_def.n,
+                }));
+            }
+            return Ok(None);
+        }
+        if is_transparent_shape(shape) {
+            return self.resolve_transparent_field_format(shape);
+        }
+        Ok(None)
+    }
+
+    /// Format for a transparent struct reference, peeling layers and opaque proxies.
     fn resolve_transparent_field_format(
         &mut self,
         mut shape: &Shape,
@@ -858,7 +955,7 @@ impl RegistryBuilder {
                 && inner_struct.fields.len() == 1
             {
                 let inner_field = inner_struct.fields[0];
-                if let Some(format) = self.get_user_type_format(inner_field.shape())? {
+                if let Some(format) = self.get_user_type_format_for_field(&inner_field)? {
                     return Ok(Some(format));
                 }
                 shape = inner_field.shape();
@@ -971,14 +1068,14 @@ impl RegistryBuilder {
         if let Some(value) = bytes_attribute_format(&field) {
             return Ok(VariantFormat::NewType(Box::new(value)));
         }
-        let field_shape = field.shape();
+        let field_shape = reflection_shape_for_field(&field);
         if is_transparent_shape(field_shape)
             && let Type::User(UserType::Struct(inner_struct)) = &field_shape.ty
             && inner_struct.kind == StructKind::TupleStruct
             && inner_struct.fields.len() == 1
         {
             let inner_field = inner_struct.fields[0];
-            let inner_field_shape = inner_field.shape();
+            let inner_field_shape = reflection_shape_for_field(&inner_field);
             if let Some(format) = self.resolve_transparent_field_format(field_shape)? {
                 if !matches!(inner_field_shape.def, Def::Scalar) {
                     self.format(inner_field_shape)?;
@@ -989,14 +1086,18 @@ impl RegistryBuilder {
         }
         if is_transparent_shape(field_shape)
             && field_shape.inner.is_some()
-            && let Some(format) = self.get_user_type_format(field_shape)?
+            && let Some(format) = self.get_user_type_format_for_field(&field)?
         {
             return Ok(VariantFormat::NewType(Box::new(format)));
         }
         if let Def::Option(v) = field_shape.def {
             let inner_shape = v.t();
-            let Some(inner_format) = self.get_user_type_format(inner_shape)? else {
-                return Ok(VariantFormat::Unit);
+            let inner_format = match self.resolve_peeled_opaque_proxy_format(inner_shape)? {
+                Some(format) => format,
+                None => match self.get_user_type_format(inner_shape)? {
+                    Some(format) => format,
+                    None => return Ok(VariantFormat::Unit),
+                },
             };
             return Ok(VariantFormat::NewType(Box::new(Format::Option(Box::new(
                 inner_format,
@@ -1063,7 +1164,7 @@ impl RegistryBuilder {
         self.push_namespace(field_namespace);
 
         // Check if this field should be skipped (opaque types)
-        let Some(format) = self.get_user_type_format(field_shape)? else {
+        let Some(format) = self.get_user_type_format_for_field(&field)? else {
             // If the field should be skipped, make this a unit variant
             self.pop_namespace();
             return Ok(VariantFormat::Unit);
@@ -1118,7 +1219,7 @@ impl RegistryBuilder {
                 continue;
             }
 
-            let field_shape = field.shape();
+            let field_shape = reflection_shape_for_field(field);
 
             // Check for field-level attributes first
             if let Some(value) = bytes_attribute_format(field) {
@@ -1132,7 +1233,6 @@ impl RegistryBuilder {
                 continue;
             }
 
-            // Check for field-level namespace annotation
             let field_namespace = extract_namespace_from_field_attributes(field)?;
             self.push_namespace(field_namespace.clone());
             let namespace = self.current_namespace().cloned();
@@ -1147,8 +1247,7 @@ impl RegistryBuilder {
                 continue;
             }
 
-            // Determine the proper format with the field-level context in place
-            let Some(value) = self.get_user_type_format(field_shape)? else {
+            let Some(value) = self.get_user_type_format_for_field(field)? else {
                 // Skip this field if format couldn't be determined
                 self.pop_namespace();
                 continue;
@@ -1247,11 +1346,12 @@ impl RegistryBuilder {
                 continue;
             }
 
-            let field_shape = field.shape();
-            let Some(_) = self.get_user_type_format(field_shape)? else {
+            let Some(_) = self.get_user_type_format_for_field(field)? else {
                 self.pop_namespace();
                 continue;
             };
+
+            let field_shape = reflection_shape_for_field(field);
 
             if let NamespaceAction::SetContext(ctx) = &field_namespace {
                 if ctx.is_explicit() {
@@ -1373,7 +1473,8 @@ impl RegistryBuilder {
     }
 
     fn format_option(&mut self, option_def: OptionDef) -> Result<(), Error> {
-        // Get the inner type of the Option
+        // Opaque optional fields use a proxy newtype (e.g. `OptionalUserId`), not
+        // `Option<opaque>` with field-level proxy — see `opaque_proxy_fixtures`.
         let inner_shape = option_def.t();
 
         // We need to determine what format to use for the Option based on the inner type
@@ -1409,7 +1510,7 @@ impl RegistryBuilder {
     }
 
     fn handle_opaque_pointee(&mut self) {
-        // For pointers that point to opaque types, treat as unit type for now
+        // Opaque pointer pointees without a proxy are not yet reflected — treat as unit.
         let format = Format::Unit;
         self.update_container_format(format, UpdateMode::Force);
     }
@@ -1451,8 +1552,26 @@ impl RegistryBuilder {
         self.current_namespace_context().map(|ctx| &ctx.namespace)
     }
 
+    /// Field format. Uses the opaque proxy when set.
+    ///
+    /// Opaque fields are shaped as `OpaqueBorrow<'_, T>` at runtime, so container layers on the
+    /// Rust field type (`Option<T>`, `Vec<T>`, …) are not visible here. For optional or collection
+    /// opaque fields, use a proxy newtype (`OptionalUserId`, `UserIdList`, …) rather than a
+    /// scalar proxy on a container field type.
+    fn get_user_type_format_for_field(&mut self, field: &Field) -> Result<Option<Format>, Error> {
+        self.get_user_type_format(reflection_shape_for_field(field))
+    }
+
     /// Helper method to determine format for user-defined types with namespace context
+    ///
+    /// `resolve_peeled_opaque_proxy_format` may call back into this via
+    /// `resolve_transparent_field_format` → `get_user_type_format_for_field`; that path always
+    /// substitutes the field's proxy shape (`UserId`, …) before re-entering, so recursion
+    /// terminates.
     fn get_user_type_format(&mut self, mut field_shape: &Shape) -> Result<Option<Format>, Error> {
+        if let Some(format) = self.resolve_peeled_opaque_proxy_format(field_shape)? {
+            return Ok(Some(format));
+        }
         if is_transparent_shape(field_shape)
             && let Some(inner) = field_shape.inner
         {
@@ -1463,10 +1582,11 @@ impl RegistryBuilder {
                 if field_shape.type_identifier == "()" {
                     Ok(Some(Format::Unit))
                 } else if let Def::Option(v) = field_shape.def {
-                    let renamed_name = self.get_name_with_mappings(v.t)?;
-                    Ok(Some(Format::Option(Box::new(Format::TypeName(
-                        renamed_name,
-                    )))))
+                    let inner_format = match self.resolve_peeled_opaque_proxy_format(v.t())? {
+                        Some(format) => format,
+                        None => Format::TypeName(self.get_name_with_mappings(v.t())?),
+                    };
+                    Ok(Some(Format::Option(Box::new(inner_format))))
                 } else {
                     let renamed_name = self.get_name_with_mappings(field_shape)?;
                     Ok(Some(Format::TypeName(renamed_name)))
@@ -1832,6 +1952,16 @@ fn extract_namespace_from_field_attributes(field: &Field) -> Result<NamespaceAct
     Ok(NamespaceAction::Inherit)
 }
 
+/// True when the field uses `#[facet(opaque, proxy = T)]`.
+fn field_has_opaque_proxy(field: &Field) -> bool {
+    field.proxy_shape().is_some()
+}
+
+/// Proxy shape for codegen. Used when `#[facet(opaque, proxy = T)]` is set.
+fn reflection_shape_for_field(field: &Field) -> &Shape {
+    field.proxy_shape().unwrap_or_else(|| field.shape())
+}
+
 /// Returns the display name for a field, respecting `#[facet(rename = "...")]`.
 ///
 /// If the field has a `rename` value, that is used; otherwise falls back to `field.name`.
@@ -2130,6 +2260,18 @@ fn get_inner_format_with_context(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "opaque_proxy_fixtures.rs"]
+pub(crate) mod opaque_proxy_fixtures;
+
+#[cfg(test)]
+#[path = "opaque_proxy_combinations.rs"]
+mod opaque_proxy_combinations;
+
+#[cfg(test)]
+#[path = "proxy_tests.rs"]
+mod proxy_tests;
 
 #[cfg(test)]
 #[path = "namespace_tests.rs"]

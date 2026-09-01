@@ -21,6 +21,18 @@ and stays at 0.18.0.
 - **fix(kotlin): root a sibling namespace's package at the parent, not the module** — a type in a *different* named namespace was qualified with the current module's full name, so a reference from `feature` to a type in `kit` came out as `com.example.feature.kit.Row` when the type is declared in `com.example.kit`, generating source that does not compile. `CodeGeneratorConfig` now records the `parent` set by `with_parent` and a new `root_package()` accessor returns it (falling back to `module_name`), so a root module and its namespaced children agree on where namespace packages live [#122](https://github.com/redbadger/facet-generate/pull/122)
 - **fix(typescript): use type-only imports for runtime interfaces** — generated projects no longer report TS1484 for `Serializer` and `Deserializer` when `verbatimModuleSyntax` is enabled [#119](https://github.com/redbadger/facet-generate/pull/119)
 
+### 🚀 Features
+
+- **feat(reflection): emit proxy types for `#[facet(opaque, proxy = T)]` fields**. Opaque
+  fields with a proxy type are now included in generated client bindings. Clients see the
+  proxy type (e.g. `UserId`). Opaque fields without `proxy` are still omitted.
+- **feat(reflection): fix reflection for tuple-based structs**. Newtype and multi-field
+  tuple structs with opaque proxy fields are now reflected correctly in generated bindings.
+  Container fields (`Option`, `Vec`, `HashMap`, …) peel through transparent wrappers to an
+  opaque proxy the same way as on named struct fields. For opaque collection fields without a
+  transparent wrapper, use a proxy newtype (e.g. `UserIdList`) rather than `Vec<opaque>` with a
+  field-level proxy.
+
 ## [0.19.0] - 2026-08-06
 
 A dependency-only release: `facet` moves from `=0.44` to `=0.46.5`. No generation
