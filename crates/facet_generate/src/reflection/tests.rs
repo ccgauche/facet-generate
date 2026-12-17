@@ -1706,6 +1706,73 @@ fn enum_with_struct_variant() {
 }
 
 #[test]
+fn only_opaque_fields_use_their_proxy() {
+    #[derive(serde::Serialize)]
+    struct Hidden(u32);
+
+    #[derive(Facet, serde::Serialize)]
+    struct Id(u32);
+
+    impl From<&Hidden> for Id {
+        fn from(value: &Hidden) -> Self {
+            Self(value.0)
+        }
+    }
+
+    impl From<Id> for Hidden {
+        fn from(id: Id) -> Self {
+            Self(id.0)
+        }
+    }
+
+    impl From<&Id> for String {
+        fn from(id: &Id) -> Self {
+            id.0.to_string()
+        }
+    }
+
+    impl TryFrom<String> for Id {
+        type Error = std::num::ParseIntError;
+
+        fn try_from(value: String) -> Result<Self, Self::Error> {
+            value.parse().map(Self)
+        }
+    }
+
+    #[derive(Facet, serde::Serialize)]
+    #[facet(transparent)]
+    struct Wrapped(#[facet(opaque, proxy = Id)] Hidden);
+
+    #[derive(Facet, serde::Serialize)]
+    struct Message(
+        #[facet(opaque, proxy = Id)] Hidden,
+        #[facet(proxy = String)] Id,
+        Option<Vec<Wrapped>>,
+    );
+
+    #[derive(Facet, serde::Serialize)]
+    #[facet(rename = "Message")]
+    struct Wire(Id, Id, Option<Vec<Id>>);
+
+    assert_eq!(
+        reflect!(Option<Vec<Wrapped>>).unwrap(),
+        reflect!(Id).unwrap()
+    );
+    assert_eq!(reflect!(Message).unwrap(), reflect!(Wire).unwrap());
+
+    let message = Message(Hidden(7), Id(15), Some(vec![Wrapped(Hidden(42))]));
+    let wire = Wire(Id(7), Id(15), Some(vec![Id(42)]));
+    assert_eq!(
+        serde_json::to_value(&message).unwrap(),
+        serde_json::to_value(&wire).unwrap()
+    );
+    assert_eq!(
+        bincode::serialize(&message).unwrap(),
+        bincode::serialize(&wire).unwrap()
+    );
+}
+
+#[test]
 fn struct_with_only_opaque() {
     struct WithoutFacet;
     #[derive(Facet)]
